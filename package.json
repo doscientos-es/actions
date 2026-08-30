@@ -1,0 +1,12 @@
+{
+  "name": "doscientos-github-actions",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --test npm-auto-release/test/release-decision.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@9.15.2"
+}

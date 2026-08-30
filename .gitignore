@@ -1,0 +1,8 @@
+node_modules/
+.npm/
+.pnpm-store/
+coverage/
+dist/
+*.log
+.DS_Store
+Thumbs.db

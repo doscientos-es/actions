@@ -1,0 +1,127 @@
+name: npm auto release
+description: Validate, version, tag, and publish a package with npm Trusted Publishing.
+
+inputs:
+  package-directory:
+    description: Package directory relative to the repository root.
+    required: false
+    default: .
+  previous-sha:
+    description: Git SHA before the push. Pass github.event.before from the caller.
+    required: false
+    default: ""
+  branch:
+    description: Protected branch used for releases.
+    required: false
+    default: main
+  node-version:
+    description: Node.js version used to validate and publish.
+    required: false
+    default: 22.18.0
+  pnpm-version:
+    description: pnpm version used for deterministic installation.
+    required: false
+    default: 9.15.2
+  npm-version:
+    description: npm version with Trusted Publishing support.
+    required: false
+    default: 11.5.1
+
+outputs:
+  version:
+    description: Published package version.
+    value: ${{ steps.version.outputs.value }}
+  bumped-patch:
+    description: Whether the action created the patch version.
+    value: ${{ steps.decision.outputs.bump_patch }}
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: ${{ inputs.pnpm-version }}
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+        registry-url: https://registry.npmjs.org
+    - name: Install locked dependencies
+      shell: bash
+      working-directory: ${{ inputs.package-directory }}
+      run: pnpm install --frozen-lockfile
+    - id: decision
+      name: Preserve manual versions or bump patch
+      shell: bash
+      working-directory: ${{ inputs.package-directory }}
+      env:
+        PREVIOUS_SHA: ${{ inputs.previous-sha }}
+      run: |
+        current_version="$(node -p "require('./package.json').version")"
+        previous_version=""
+        if [ -n "$PREVIOUS_SHA" ] && git cat-file -e "$PREVIOUS_SHA:package.json" 2>/dev/null; then
+          previous_version="$(git show "$PREVIOUS_SHA:package.json" | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")"
+        fi
+        node "$GITHUB_ACTION_PATH/scripts/release-decision.mjs" "$previous_version" "$current_version" >> "$GITHUB_OUTPUT"
+    - name: Bump patch version
+      if: steps.decision.outputs.bump_patch == 'true'
+      shell: bash
+      working-directory: ${{ inputs.package-directory }}
+      run: npm version patch --no-git-tag-version --ignore-scripts
+    - id: version
+      name: Read release version
+      shell: bash
+      working-directory: ${{ inputs.package-directory }}
+      run: |
+        echo "value=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        echo "name=$(node -p "require('./package.json').name")" >> "$GITHUB_OUTPUT"
+    - name: Validate package contract
+      shell: bash
+      working-directory: ${{ inputs.package-directory }}
+      run: pnpm run release:check
+    - name: Confirm protected branch has not advanced
+      shell: bash
+      run: |
+        git fetch origin "${{ inputs.branch }}:refs/remotes/origin/${{ inputs.branch }}"
+        if [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/${{ inputs.branch }}")" ]; then
+          echo "${{ inputs.branch }} advanced during validation; refusing obsolete publication."
+          exit 1
+        fi
+    - id: release
+      name: Verify release version and tag are available
+      shell: bash
+      run: |
+        if npm view "${{ steps.version.outputs.name }}@${{ steps.version.outputs.value }}" version >/dev/null 2>&1; then
+          echo "Version ${{ steps.version.outputs.value }} already exists on npm."
+          exit 1
+        fi
+        if git rev-parse -q --verify "refs/tags/v${{ steps.version.outputs.value }}" >/dev/null; then
+          echo "tagged=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "tagged=false" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Commit automatic patch bump and tag release
+      if: steps.release.outputs.tagged == 'false'
+      shell: bash
+      working-directory: ${{ inputs.package-directory }}
+      env:
+        BUMPED_PATCH: ${{ steps.decision.outputs.bump_patch }}
+        VERSION: ${{ steps.version.outputs.value }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        if [ "$BUMPED_PATCH" = "true" ]; then
+          git add package.json
+          git commit -m "chore(release): v$VERSION [skip ci]"
+        fi
+        git tag --annotate "v$VERSION" --message "v$VERSION"
+        git push origin HEAD:${{ inputs.branch }} --follow-tags
+    - name: Use npm with Trusted Publishing support
+      shell: bash
+      run: npm install --global npm@${{ inputs.npm-version }} --ignore-scripts
+    - name: Remove deprecated npm runner configuration
+      shell: bash
+      run: npm config delete always-auth --location=user || true
+    - name: Publish with provenance
+      shell: bash
+      working-directory: ${{ inputs.package-directory }}
+      run: npm publish --provenance
