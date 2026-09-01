@@ -3,15 +3,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --test npm-auto-release/test/release-decision.test.mjs"
+    "check": "node --test npm-auto-release/test/release-decision.test.mjs",
+    "format": "oxfmt -c node_modules/@doscientos/configs/oxfmt.json --write .",
+    "format:check": "oxfmt -c node_modules/@doscientos/configs/oxfmt.json --check .",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix --fix-suggestions",
+    "quality": "pnpm format:check && pnpm lint && pnpm check"
   },
-  "engines": {
-    "node": ">=22.18.0"
-  },
-  "packageManager": "pnpm@9.15.2",
   "devDependencies": {
     "@doscientos/configs": "^0.1.4",
     "oxfmt": "^0.65.0",
     "oxlint": "^1.75.0"
-  }
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "packageManager": "pnpm@9.15.2"
 }
