@@ -30,7 +30,6 @@ runs:
     - uses: actions/setup-node@v4
       with:
         node-version: 22.18.0
-        registry-url: https://registry.npmjs.org
     - name: Install locked dependencies
       shell: bash
       run: pnpm install --frozen-lockfile
@@ -54,6 +53,20 @@ runs:
       env:
         CHECK_COMMAND: ${{ inputs.check-command }}
       run: bash -e -c "$CHECK_COMMAND"
+    - name: Pack and verify release artifacts
+      if: steps.plan.outputs.mode == 'prepare' || (inputs.mode == 'publish' && steps.plan.outputs.mode == 'resume')
+      shell: bash
+      env:
+        VERSION: ${{ steps.plan.outputs.version }}
+        CORE_DIR: ${{ steps.plan.outputs.core_dir }}
+        ADAPTER_DIR: ${{ steps.plan.outputs.adapter_dir }}
+        CORE_NAME: ${{ steps.plan.outputs.core_name }}
+        ADAPTER_NAME: ${{ steps.plan.outputs.adapter_name }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/npm-packages"
+        pnpm --dir "$CORE_DIR" pack --pack-destination "$RUNNER_TEMP/npm-packages"
+        pnpm --dir "$ADAPTER_DIR" pack --pack-destination "$RUNNER_TEMP/npm-packages"
+        node "$GITHUB_ACTION_PATH/../scripts/check-workspace-pack.mjs"
     - name: Commit and push version and tag atomically
       if: inputs.mode == 'prepare' && steps.plan.outputs.mode == 'prepare'
       shell: bash
@@ -80,18 +93,12 @@ runs:
         prepared_sha="$(git rev-parse HEAD)"
         node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$prepared_sha"
         gh workflow run "$WORKFLOW" --ref main --raw-field "expected_sha=$prepared_sha"
-    - name: Pack exact validated packages
+    - name: Use npm with Trusted Publishing support
       if: inputs.mode == 'publish' && steps.plan.outputs.mode == 'resume'
       shell: bash
-      env:
-        CORE_DIR: ${{ steps.plan.outputs.core_dir }}
-        ADAPTER_DIR: ${{ steps.plan.outputs.adapter_dir }}
       run: |
-        npm install --global npm@11.5.1 --ignore-scripts
+        npm install --global npm@11.5.1 --ignore-scripts --registry=https://registry.npmjs.org
         npm config delete always-auth --location=user || true
-        mkdir -p "$RUNNER_TEMP/npm-packages"
-        pnpm --dir "$CORE_DIR" pack --pack-destination "$RUNNER_TEMP/npm-packages"
-        pnpm --dir "$ADAPTER_DIR" pack --pack-destination "$RUNNER_TEMP/npm-packages"
     - name: Recheck main and registry
       if: inputs.mode == 'publish' && steps.plan.outputs.mode == 'resume'
       id: final
@@ -110,7 +117,7 @@ runs:
         node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$GITHUB_SHA"
         filename="${NAME#@}"
         filename="${filename/\//-}-$VERSION.tgz"
-        npm publish "$RUNNER_TEMP/npm-packages/$filename" --provenance --access public
+        npm publish "$RUNNER_TEMP/npm-packages/$filename" --provenance --access public --registry=https://registry.npmjs.org
     - name: Publish matching adapter with provenance
       if: steps.final.outputs.adapter == 'true'
       shell: bash
@@ -120,11 +127,11 @@ runs:
         NAME: ${{ steps.final.outputs.adapter_name }}
       run: |
         for attempt in 1 2 3 4 5; do
-          if [ "$(npm view "$CORE_NAME@$VERSION" version --prefer-online)" = "$VERSION" ]; then break; fi
+          if [ "$(npm view "$CORE_NAME@$VERSION" version --prefer-online --registry=https://registry.npmjs.org)" = "$VERSION" ]; then break; fi
           if [ "$attempt" = 5 ]; then echo 'Matching core release is not visible on npm'; exit 1; fi
           sleep 4
         done
         node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$GITHUB_SHA"
         filename="${NAME#@}"
         filename="${filename/\//-}-$VERSION.tgz"
-        npm publish "$RUNNER_TEMP/npm-packages/$filename" --provenance --access public
+        npm publish "$RUNNER_TEMP/npm-packages/$filename" --provenance --access public --registry=https://registry.npmjs.org

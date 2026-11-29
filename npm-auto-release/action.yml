@@ -9,7 +9,7 @@ inputs:
   previous-sha:
     description: Git SHA before the push. Pass github.event.before from the caller.
     required: false
-    default: ""
+    default: ''
   branch:
     description: Protected branch used for releases.
     required: false

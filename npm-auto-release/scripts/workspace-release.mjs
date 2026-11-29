@@ -15,6 +15,7 @@ const compare = (a, b) => {
 const heading = (text, version) =>
   text
     .split('\n')
+    .map((line) => line.replace(/\r$/, ''))
     .some(
       (line) =>
         line === `## ${version}` ||
@@ -167,7 +168,7 @@ async function run() {
         source,
         manifest,
         ...manifest,
-        changelog: readFileSync(`${dir}/CHANGELOG.md`, 'utf8'),
+        changelog: readFileSync(`${dir}/CHANGELOG.md`, 'utf8').replace(/\r\n/g, '\n'),
         sections: buildReleases(commits, { release: manifest.version, date })[0]?.sections ?? [],
         published: await registryVersions(manifest.name),
       }

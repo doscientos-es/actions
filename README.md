@@ -14,3 +14,31 @@ workflow, not this composite action.
 
 Use a protected `main` branch and pin consumers to an immutable action commit
 SHA. The `v1` tag is only a convenience pointer for initial adoption.
+
+### Coordinated workspaces
+
+`npm-auto-release/workspace` prepares and publishes two packages with one
+version, in dependency order. Install `@doscientos/changelog@0.1.4` as a root
+dev dependency, keep a `## Unreleased` section and baseline version in each
+package changelog, and pass two `packages/...` directories (core first).
+
+The caller must use a full-history checkout and two jobs in the same workflow:
+`prepare` on pushes to `main` with `contents: write` and `actions: write`, and
+`publish` on `workflow_dispatch` with `id-token: write` in its npm environment.
+Forward the optional `expected_sha` input as `expected-sha`. The action checks
+the registry and `main`, validates and packs both packages, atomically commits
+and tags the version, then dispatches the exact tagged commit. It publishes only
+missing packages, core first. A failed partial release can be retried only while
+the prepared commit remains at the tip of `main`; otherwise reconcile manually.
+
+The baseline packages must first exist on npm and be tagged in Git. Releases
+use `feat`, `fix` and `perf` Conventional Commits touching each package and
+the package's manual `Unreleased` notes; other commit types do not trigger a
+release. Manual minor/major versions must match in both manifests. Existing
+changelog history is preserved. A coordinated release also updates the package
+without individual changes.
+
+The consuming workflows initially reference `workspace-release-v1`, which must
+be created from the deployed actions commit or replaced with its immutable SHA
+before activation. Do not enable publication before the initial npm releases,
+tag and Trusted Publishing configuration are complete.
