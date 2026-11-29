@@ -1,0 +1,130 @@
+name: npm workspace release
+description: Prepare or publish two coordinated npm packages using Trusted Publishing.
+
+inputs:
+  mode:
+    description: prepare on push, publish on workflow_dispatch.
+    required: true
+  packages:
+    description: Two package directories, one per line, core first.
+    required: true
+  check-command:
+    description: Repository validation command.
+    required: false
+    default: pnpm run release:check
+  expected-sha:
+    description: Exact prepared commit for a dispatched publication.
+    required: false
+    default: ''
+  workflow:
+    description: Calling workflow filename for dispatch.
+    required: false
+    default: release.yml
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 9.15.2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22.18.0
+        registry-url: https://registry.npmjs.org
+    - name: Install locked dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Plan and check repository and registry state
+      id: plan
+      shell: bash
+      env:
+        RELEASE_MODE: ${{ inputs.mode }}
+        RELEASE_PACKAGES: ${{ inputs.packages }}
+        EXPECTED_SOURCE_SHA: ${{ inputs.expected-sha }}
+      run: |
+        case "$RELEASE_MODE" in
+          prepare) command=prepare ;;
+          publish) command=verify ;;
+          *) echo 'Invalid release mode'; exit 1 ;;
+        esac
+        node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" "$command"
+    - name: Validate release candidate
+      if: steps.plan.outputs.mode != 'noop'
+      shell: bash
+      env:
+        CHECK_COMMAND: ${{ inputs.check-command }}
+      run: bash -e -c "$CHECK_COMMAND"
+    - name: Commit and push version and tag atomically
+      if: inputs.mode == 'prepare' && steps.plan.outputs.mode == 'prepare'
+      shell: bash
+      env:
+        VERSION: ${{ steps.plan.outputs.version }}
+        CORE_DIR: ${{ steps.plan.outputs.core_dir }}
+        ADAPTER_DIR: ${{ steps.plan.outputs.adapter_dir }}
+      run: |
+        node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$GITHUB_SHA"
+        git config user.name 'github-actions[bot]'
+        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+        git add -- "$CORE_DIR/package.json" "$CORE_DIR/CHANGELOG.md" "$ADAPTER_DIR/package.json" "$ADAPTER_DIR/CHANGELOG.md"
+        git commit -m "chore(release): v$VERSION [skip ci]"
+        test "$(git rev-parse HEAD^)" = "$GITHUB_SHA"
+        git tag --annotate "v$VERSION" --message "v$VERSION"
+        git push --atomic --force-with-lease="refs/heads/main:$GITHUB_SHA" origin HEAD:refs/heads/main "refs/tags/v$VERSION:refs/tags/v$VERSION"
+    - name: Dispatch publication for the exact prepared commit
+      if: inputs.mode == 'prepare' && steps.plan.outputs.mode != 'noop'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        WORKFLOW: ${{ inputs.workflow }}
+      run: |
+        prepared_sha="$(git rev-parse HEAD)"
+        node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$prepared_sha"
+        gh workflow run "$WORKFLOW" --ref main --raw-field "expected_sha=$prepared_sha"
+    - name: Pack exact validated packages
+      if: inputs.mode == 'publish' && steps.plan.outputs.mode == 'resume'
+      shell: bash
+      env:
+        CORE_DIR: ${{ steps.plan.outputs.core_dir }}
+        ADAPTER_DIR: ${{ steps.plan.outputs.adapter_dir }}
+      run: |
+        npm install --global npm@11.5.1 --ignore-scripts
+        npm config delete always-auth --location=user || true
+        mkdir -p "$RUNNER_TEMP/npm-packages"
+        pnpm --dir "$CORE_DIR" pack --pack-destination "$RUNNER_TEMP/npm-packages"
+        pnpm --dir "$ADAPTER_DIR" pack --pack-destination "$RUNNER_TEMP/npm-packages"
+    - name: Recheck main and registry
+      if: inputs.mode == 'publish' && steps.plan.outputs.mode == 'resume'
+      id: final
+      shell: bash
+      env:
+        RELEASE_PACKAGES: ${{ inputs.packages }}
+        EXPECTED_SOURCE_SHA: ${{ inputs.expected-sha }}
+      run: node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" verify
+    - name: Publish core with provenance
+      if: steps.final.outputs.core == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.final.outputs.version }}
+        NAME: ${{ steps.final.outputs.core_name }}
+      run: |
+        node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$GITHUB_SHA"
+        filename="${NAME#@}"
+        filename="${filename/\//-}-$VERSION.tgz"
+        npm publish "$RUNNER_TEMP/npm-packages/$filename" --provenance --access public
+    - name: Publish matching adapter with provenance
+      if: steps.final.outputs.adapter == 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.final.outputs.version }}
+        CORE_NAME: ${{ steps.final.outputs.core_name }}
+        NAME: ${{ steps.final.outputs.adapter_name }}
+      run: |
+        for attempt in 1 2 3 4 5; do
+          if [ "$(npm view "$CORE_NAME@$VERSION" version --prefer-online)" = "$VERSION" ]; then break; fi
+          if [ "$attempt" = 5 ]; then echo 'Matching core release is not visible on npm'; exit 1; fi
+          sleep 4
+        done
+        node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$GITHUB_SHA"
+        filename="${NAME#@}"
+        filename="${filename/\//-}-$VERSION.tgz"
+        npm publish "$RUNNER_TEMP/npm-packages/$filename" --provenance --access public

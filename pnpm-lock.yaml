@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@doscientos/changelog':
+        specifier: 0.1.4
+        version: 0.1.4
       '@doscientos/configs':
         specifier: ^0.1.4
         version: 0.1.4(oxlint@1.80.0)
@@ -19,6 +22,11 @@ importers:
         version: 1.80.0
 
 packages:
+
+  '@doscientos/changelog@0.1.4':
+    resolution: {integrity: sha512-b5Wda0NPpYfiqUoZKBtOUiQN4p150B8LPBK41NXtN0XVU8IBNyPzE3Dikl3vHenpwthnoxBL3yIoIkmb09a/Ng==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   '@doscientos/configs@0.1.4':
     resolution: {integrity: sha512-BKYg0dvOnTokMoZQz1TrUvyDVQ3J2vzNhvRcWvP42G3YKWpYILsvnFOhOY0V7qp5qBXSc9PbMirakWMUAEfDqg==}
@@ -295,6 +303,8 @@ packages:
     engines: {node: ^20.0.0 || >=22.0.0}
 
 snapshots:
+
+  '@doscientos/changelog@0.1.4': {}
 
   '@doscientos/configs@0.1.4(oxlint@1.80.0)':
     optionalDependencies:

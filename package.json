@@ -11,6 +11,7 @@
     "quality": "pnpm format:check && pnpm lint && pnpm check"
   },
   "devDependencies": {
+    "@doscientos/changelog": "0.1.4",
     "@doscientos/configs": "^0.1.4",
     "oxfmt": "^0.65.0",
     "oxlint": "^1.75.0"
