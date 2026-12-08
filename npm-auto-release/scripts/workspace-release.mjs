@@ -134,8 +134,20 @@ async function run() {
     .sort(compare)
     .at(-1)
   const ref = lastTag && `refs/tags/v${lastTag}`
-  const atTag = Boolean(ref && git('rev-parse', `${ref}^{commit}`) === expected)
-  const prepared = atTag && git('show', '-s', '--format=%s', 'HEAD') === title(lastTag)
+  const tagCommit = ref && git('rev-parse', `${ref}^{commit}`)
+  let packageFilesUnchanged = false
+  if (tagCommit) {
+    try {
+      packageFilesUnchanged = git('merge-base', tagCommit, expected) === tagCommit
+      if (packageFilesUnchanged) {
+        execFileSync('git', ['diff', '--quiet', tagCommit, expected, '--', ...dirs], { stdio: 'ignore' })
+      }
+    } catch {
+      packageFilesUnchanged = false
+    }
+  }
+  const atTag = Boolean(ref && (tagCommit === expected || packageFilesUnchanged))
+  const prepared = atTag && (git('show', '-s', '--format=%s', 'HEAD') === title(lastTag) || git('show', '-s', '--format=%s', tagCommit) === title(lastTag))
   const date = git('show', '-s', '--format=%cs', 'HEAD')
   const packages = await Promise.all(
     dirs.map(async (dir) => {
