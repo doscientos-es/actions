@@ -79,7 +79,7 @@ export function planWorkspace({ packages, lastTag, atTag, prepared, date, render
   const version = current === lastTag ? `${major}.${minor}.${patch + 1}` : current
   if (
     !stable.test(version) ||
-    packages.some((p) => p.published.has(version) || heading(p.changelog, version))
+    packages.some((p) => p.published.has(version) || (current === lastTag && heading(p.changelog, version)))
   )
     throw new Error(`Version ${version} is not available for this release.`)
   const changelogs = packages.map((p, i) => {
