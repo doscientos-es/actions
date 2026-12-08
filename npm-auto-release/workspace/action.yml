@@ -126,10 +126,10 @@ runs:
         CORE_NAME: ${{ steps.final.outputs.core_name }}
         NAME: ${{ steps.final.outputs.adapter_name }}
       run: |
-        for attempt in 1 2 3 4 5; do
-          if [ "$(npm view "$CORE_NAME@$VERSION" version --prefer-online --registry=https://registry.npmjs.org)" = "$VERSION" ]; then break; fi
-          if [ "$attempt" = 5 ]; then echo 'Matching core release is not visible on npm'; exit 1; fi
-          sleep 4
+        for attempt in $(seq 1 12); do
+          if [ "$(npm view "$CORE_NAME@$VERSION" version --prefer-online --registry=https://registry.npmjs.org 2>/dev/null)" = "$VERSION" ]; then break; fi
+          if [ "$attempt" = 12 ]; then echo 'Matching core release is not visible on npm after 60 seconds'; exit 1; fi
+          sleep 5
         done
         node "$GITHUB_ACTION_PATH/../scripts/workspace-release.mjs" guard "$GITHUB_SHA"
         filename="${NAME#@}"
