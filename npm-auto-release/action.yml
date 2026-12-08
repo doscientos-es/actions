@@ -58,8 +58,9 @@ runs:
       run: |
         current_version="$(node -p "require('./package.json').version")"
         previous_version=""
-        if [ -n "$PREVIOUS_SHA" ] && git cat-file -e "$PREVIOUS_SHA:package.json" 2>/dev/null; then
-          previous_version="$(git show "$PREVIOUS_SHA:package.json" | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")"
+        package_json_path="${{ inputs.package-directory }}/package.json"
+        if [ -n "$PREVIOUS_SHA" ] && git cat-file -e "$PREVIOUS_SHA:$package_json_path" 2>/dev/null; then
+          previous_version="$(git show "$PREVIOUS_SHA:$package_json_path" | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).version")"
         fi
         node "$GITHUB_ACTION_PATH/scripts/release-decision.mjs" "$previous_version" "$current_version" >> "$GITHUB_OUTPUT"
     - name: Bump patch version
