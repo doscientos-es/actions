@@ -127,7 +127,7 @@ async function run() {
   const { buildReleases, parseCommit, renderRelease } = await import(
     pathToFileURL(require.resolve('@doscientos/changelog/bin/changelog.mjs')).href
   )
-  const lastTag = git('tag', '--merged', 'HEAD')
+  let lastTag = git('tag', '--merged', 'HEAD')
     .split('\n')
     .filter((v) => v.startsWith('v') && stable.test(v.slice(1)))
     .map((v) => v.slice(1))
@@ -176,6 +176,13 @@ async function run() {
   )
   if (!packages[1].manifest.dependencies?.[packages[0].name]?.startsWith('workspace:'))
     throw new Error('The second package must depend on the first through workspace:.')
+  if (!lastTag) {
+    const commonPublished = [...packages[0].published].filter(
+      (version) => stable.test(version) && packages[1].published.has(version),
+    )
+    lastTag = commonPublished.sort(compare).at(-1)
+    if (!lastTag) throw new Error('Bootstrap both packages on npm before enabling automatic releases.')
+  }
   const plan = planWorkspace({ packages, lastTag, atTag, prepared, date, renderRelease })
   if (command === 'verify' && (!atTag || !prepared || plan.mode === 'prepare'))
     throw new Error('Only the current prepared release commit can publish.')
