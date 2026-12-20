@@ -42,3 +42,8 @@ The consuming workflows initially reference `workspace-release-v1`, which must
 be created from the deployed actions commit or replaced with its immutable SHA
 before activation. Do not enable publication before the initial npm releases,
 tag and Trusted Publishing configuration are complete.
+
+## License
+
+[Proprietary software](./LICENSE). Public access to the source does not grant
+permission to use it. Request prior written permission at [dev@doscientos.es](mailto:dev@doscientos.es).
